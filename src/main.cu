@@ -3,26 +3,41 @@
 
 #include <stdio.h>
 
-__global__ void print_details()
+__global__ void unique_idx_calc_threadIdx(int * index)
 {
-    // Print the block indices, block dimensions, and grid dimensions for the current thread
-    printf("blockIdx.x = %d, blockIdx.y = %d, blockIdx.z = %d, blockDim.x = %d, blockDim.y = %d, blockDim.z = %d, gridDim.x = %d, gridDim.y = %d, gridDim.z = %d\n",
-        blockIdx.x, blockIdx.y, blockIdx.z,
-        blockDim.x, blockDim.y, blockDim.z,
-        gridDim.x, gridDim.y, gridDim.z);
+    int tid = threadIdx.x;
+    printf("threadIdx: %d, value: %d \n", tid, index[tid]);
+}
+
+__global__ void global_idx_calculation(int * index)
+{
+    int tid = threadIdx.x;
+    int block_offset = blockIdx.x * blockDim.x;
+    int row_offset = blockDim.x * gridDim.x * blockIdx.y;
+    int gid = row_offset + block_offset + tid;
+    printf("blockIdx.x: %d, blockIdx.y: %d, threadIdx: %d, gid: %d, value: %d \n",
+        blockIdx.x, blockIdx.y, threadIdx.x, gid, index[gid]);
 }
 
 int main()
 {
-    int nx, ny, nz;
-    nx = 4; // number_of_elements_in_x = 4
-    ny = 4; // number_of_elements_in_y = 4
-    nz = 4; // number_of_elements_in_z = 4
+    int array_size = 16;
+    int array_byte_size = sizeof(int) * array_size;
+    int h_data[] = {23,9,4,53,65,12,1,33,87,45,23,12,342,56,44,99};
 
-    dim3 block(2, 2, 2); // thread_per_block (x, y, z), x <= 1024, y <= 1024, z <= 64, x * y * z <= 1024
-    dim3 grid(nx / block.x, ny / block.y, nz / block.z);  // number_of_blocks (x, y, z), x <= 2147483647, y <= 65535, z <= 65535
+    for (int i = 0; i < array_size; i++)
+    {
+        printf("%d ", h_data[i]);
+    }
+    printf("\n\n");
     
-    print_details<<<grid, block>>>(); // kernal_name<<number_of_blocks, thread_per_block>>>(arguments for kernal);
+    int * d_data;
+    cudaMalloc((void**)&d_data, array_byte_size);
+    cudaMemcpy(d_data, h_data, array_byte_size, cudaMemcpyHostToDevice);
+
+    dim3 block(4);
+    dim3 grid(2,2);
+    global_idx_calculation<<<grid, block>>>(d_data);
     cudaDeviceSynchronize();
 
     cudaDeviceReset();
