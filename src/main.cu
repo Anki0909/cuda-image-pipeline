@@ -3,23 +3,26 @@
 
 #include <stdio.h>
 
-__global__ void print_threadIds()
+__global__ void print_details()
 {
-    // threadIdx is a built-in variable that contains the thread index within the block
-    printf("threadIdx.x = %d, threadIdx.y = %d, threadIdx.z = %d \n",
-        threadIdx.x, threadIdx.y, threadIdx.z);
+    // Print the block indices, block dimensions, and grid dimensions for the current thread
+    printf("blockIdx.x = %d, blockIdx.y = %d, blockIdx.z = %d, blockDim.x = %d, blockDim.y = %d, blockDim.z = %d, gridDim.x = %d, gridDim.y = %d, gridDim.z = %d\n",
+        blockIdx.x, blockIdx.y, blockIdx.z,
+        blockDim.x, blockDim.y, blockDim.z,
+        gridDim.x, gridDim.y, gridDim.z);
 }
 
 int main()
 {
-    int nx, ny;
-    nx = 16; // number_of_elements_in_x = 16
-    ny = 16; // number_of_elements_in_y = 16
+    int nx, ny, nz;
+    nx = 4; // number_of_elements_in_x = 4
+    ny = 4; // number_of_elements_in_y = 4
+    nz = 4; // number_of_elements_in_z = 4
 
-    dim3 block(8, 8, 1); // thread_per_block (x, y, z), x <= 1024, y <= 1024, z <= 64, x * y * z <= 1024
-    dim3 grid(nx / block.x, ny / block.y, 1);  // number_of_blocks (x, y, z), x <= 2147483647, y <= 65535, z <= 65535
+    dim3 block(2, 2, 2); // thread_per_block (x, y, z), x <= 1024, y <= 1024, z <= 64, x * y * z <= 1024
+    dim3 grid(nx / block.x, ny / block.y, nz / block.z);  // number_of_blocks (x, y, z), x <= 2147483647, y <= 65535, z <= 65535
     
-    print_threadIds<<<grid, block>>>(); // kernal_name<<number_of_blocks, thread_per_block>>>(arguments for kernal);
+    print_details<<<grid, block>>>(); // kernal_name<<number_of_blocks, thread_per_block>>>(arguments for kernal);
     cudaDeviceSynchronize();
 
     cudaDeviceReset();
