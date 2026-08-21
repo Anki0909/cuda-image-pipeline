@@ -2,45 +2,43 @@
 #include "device_launch_parameters.h"
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <cstring>
+#include <time.h>
 
-__global__ void unique_idx_calc_threadIdx(int * index)
+__global__ void memoryTransferTestKernal(int * input)
 {
-    int tid = threadIdx.x;
-    printf("threadIdx: %d, value: %d \n", tid, index[tid]);
-}
-
-__global__ void global_idx_calculation_2d(int * index)
-{
-    int tid = blockDim.x * threadIdx.y + threadIdx.x;
-    int num_threads_per_block = blockDim.x * blockDim.y;
-    int block_offset = blockIdx.x * num_threads_per_block;
-    int num_threads_per_row = num_threads_per_block * gridDim.x;
-    int row_offset = num_threads_per_row * blockIdx.y;
-    int gid = row_offset + block_offset + tid;
-    printf("blockIdx.x: %d, blockIdx.y: %d, threadIdx.x: %d, threadIdx.y: %d, gid: %d, value: %d \n",
-        blockIdx.x, blockIdx.y, threadIdx.x, threadIdx.y, gid, index[gid]);
+    int gid = blockIdx.x * blockDim.x + threadIdx.x;
+    printf("tid: %d, gid: %d, value: %d \n", threadIdx.x, gid, input[gid]);
 }
 
 int main()
 {
-    int array_size = 16;
-    int array_byte_size = sizeof(int) * array_size;
-    int h_data[] = {23,9,4,53,65,12,1,33,87,45,23,12,342,56,44,99};
+    int size = 128;
+    int byte_size = size * sizeof(int);
 
-    for (int i = 0; i < array_size; i++)
+    int * h_input;
+    h_input = (int*)malloc(byte_size);
+
+    time_t t;
+    srand((unsigned)time(&t));
+    for (int i = 0; i < size; i++)
     {
-        printf("%d ", h_data[i]);
+        h_input[i] = (int)(rand() & 0xff);
     }
-    printf("\n\n");
-    
-    int * d_data;
-    cudaMalloc((void**)&d_data, array_byte_size);
-    cudaMemcpy(d_data, h_data, array_byte_size, cudaMemcpyHostToDevice);
 
-    dim3 block(2,2);
-    dim3 grid(2,2);
-    global_idx_calculation_2d<<<grid, block>>>(d_data);
+    int * d_input;
+    cudaMalloc((void**)&d_input, byte_size);
+    cudaMemcpy(d_input, h_input, byte_size, cudaMemcpyHostToDevice);
+
+    dim3 block(64);
+    dim3 grid(2);
+
+    memoryTransferTestKernal<<<grid,block>>>(d_input);
     cudaDeviceSynchronize();
+
+    cudaFree(d_input);
+    free(h_input);
 
     cudaDeviceReset();
     return 0;
