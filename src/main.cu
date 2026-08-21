@@ -9,14 +9,16 @@ __global__ void unique_idx_calc_threadIdx(int * index)
     printf("threadIdx: %d, value: %d \n", tid, index[tid]);
 }
 
-__global__ void global_idx_calculation(int * index)
+__global__ void global_idx_calculation_2d(int * index)
 {
-    int tid = threadIdx.x;
-    int block_offset = blockIdx.x * blockDim.x;
-    int row_offset = blockDim.x * gridDim.x * blockIdx.y;
+    int tid = blockDim.x * threadIdx.y + threadIdx.x;
+    int num_threads_per_block = blockDim.x * blockDim.y;
+    int block_offset = blockIdx.x * num_threads_per_block;
+    int num_threads_per_row = num_threads_per_block * gridDim.x;
+    int row_offset = num_threads_per_row * blockIdx.y;
     int gid = row_offset + block_offset + tid;
-    printf("blockIdx.x: %d, blockIdx.y: %d, threadIdx: %d, gid: %d, value: %d \n",
-        blockIdx.x, blockIdx.y, threadIdx.x, gid, index[gid]);
+    printf("blockIdx.x: %d, blockIdx.y: %d, threadIdx.x: %d, threadIdx.y: %d, gid: %d, value: %d \n",
+        blockIdx.x, blockIdx.y, threadIdx.x, threadIdx.y, gid, index[gid]);
 }
 
 int main()
@@ -35,9 +37,9 @@ int main()
     cudaMalloc((void**)&d_data, array_byte_size);
     cudaMemcpy(d_data, h_data, array_byte_size, cudaMemcpyHostToDevice);
 
-    dim3 block(4);
+    dim3 block(2,2);
     dim3 grid(2,2);
-    global_idx_calculation<<<grid, block>>>(d_data);
+    global_idx_calculation_2d<<<grid, block>>>(d_data);
     cudaDeviceSynchronize();
 
     cudaDeviceReset();
