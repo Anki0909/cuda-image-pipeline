@@ -6,39 +6,107 @@
 #include <cstring>
 #include <time.h>
 
-__global__ void memoryTransferTestKernal(int * input)
+#include "common.h"
+#include "cuda_common.cuh"
+
+__global__ void sum_array_gpu(int * a, int * b, int * c, int size)
 {
     int gid = blockIdx.x * blockDim.x + threadIdx.x;
-    printf("tid: %d, gid: %d, value: %d \n", threadIdx.x, gid, input[gid]);
+
+    if (gid < size)
+        c[gid] = a[gid] + b[gid];
+}
+
+void sum_array_cpu(int * a, int * b, int * c, int size)
+{
+    for (int i = 0; i < size; i++)
+        c[i] = a[i] + b [i];
 }
 
 int main()
 {
-    int size = 128;
-    int byte_size = size * sizeof(int);
+    int size = 1 << 25;
+    int block_size = 128;
+    int NO_BYTES = size * sizeof(int);
 
-    int * h_input;
-    h_input = (int*)malloc(byte_size);
+    // host pointers
+    int *h_a, *h_b, *gpu_results, *h_c;
 
+    // allocate memory for host pointers
+    h_a = (int*)malloc(NO_BYTES);
+    h_b = (int*)malloc(NO_BYTES);
+    gpu_results = (int*)malloc(NO_BYTES);
+    h_c = (int*)malloc(NO_BYTES);
+
+    // initialize host pointers
     time_t t;
     srand((unsigned)time(&t));
     for (int i = 0; i < size; i++)
-    {
-        h_input[i] = (int)(rand() & 0xff);
-    }
+        h_a[i] = (int)(rand() & 0xFF);
 
-    int * d_input;
-    cudaMalloc((void**)&d_input, byte_size);
-    cudaMemcpy(d_input, h_input, byte_size, cudaMemcpyHostToDevice);
+    for (int i = 0; i < size; i++)
+        h_b[i] = (int)(rand() & 0xFF);
 
-    dim3 block(64);
-    dim3 grid(2);
+    // CPU sum array
+    clock_t cpu_start, cpu_stop;
+    cpu_start = clock();
+    sum_array_cpu(h_a, h_b, h_c, size);
+    cpu_stop = clock();
 
-    memoryTransferTestKernal<<<grid,block>>>(d_input);
+    memset(gpu_results, 0, NO_BYTES);
+
+    // device pointers
+    int *d_a, *d_b, *d_c;
+    gpuErrchk(cudaMalloc((int**)&d_a, NO_BYTES));
+    gpuErrchk(cudaMalloc((int**)&d_b, NO_BYTES));
+    gpuErrchk(cudaMalloc((int**)&d_c, NO_BYTES));
+
+    // Memory transfer from host to device
+    clock_t htod_start, htod_end;
+    htod_start = clock();
+    gpuErrchk(cudaMemcpy(d_a, h_a, NO_BYTES, cudaMemcpyHostToDevice));
+    gpuErrchk(cudaMemcpy(d_b, h_b, NO_BYTES, cudaMemcpyHostToDevice));
+    htod_end = clock();
+
+    // launching the grid
+    dim3 block(block_size);
+    dim3 grid((size/block.x)+1);
+
+    // GPU sum array
+    clock_t gpu_start, gpu_end;
+    gpu_start = clock();
+    sum_array_gpu<<<grid,block>>>(d_a, d_b, d_c, size);
     cudaDeviceSynchronize();
+    gpu_end = clock();
 
-    cudaFree(d_input);
-    free(h_input);
+    // memory transfer back to host
+    clock_t dtoh_start, dtoh_end;
+    dtoh_start = clock();
+    cudaMemcpy(gpu_results, d_c, NO_BYTES, cudaMemcpyDeviceToHost);
+    dtoh_end = clock();
+
+    // array comparison
+    compare_arrays(gpu_results, h_c, size);
+
+    printf("Sum array CPU execution time: %4.6f \n",
+        (double)((double)(cpu_stop - cpu_start)/CLOCKS_PER_SEC));
+    printf("Sum array GPU execution time: %4.6f \n",
+        (double)((double)(gpu_end - gpu_start)/CLOCKS_PER_SEC));
+    printf("Host to Device Memory transfer time: %4.6f \n",
+        (double)((double)(htod_end - htod_start)/CLOCKS_PER_SEC));
+    printf("Device to Host Memory transfer time: %4.6f \n",
+        (double)((double)(dtoh_end - dtoh_start)/CLOCKS_PER_SEC));
+    printf("Sum array GPU total execution time: %4.6f \n",
+        (double)((double)(dtoh_end - htod_start)/CLOCKS_PER_SEC));
+
+    cudaFree(d_c);
+    cudaFree(d_b);
+    cudaFree(d_a);
+
+    free(h_a);
+    free(h_b);
+    free(gpu_results);
+    free(h_c);
 
     cudaDeviceReset();
     return 0;
