@@ -2,112 +2,43 @@
 #include "device_launch_parameters.h"
 
 #include <stdio.h>
-#include <stdlib.h>
-#include <cstring>
-#include <time.h>
 
-#include "common.h"
-#include "cuda_common.cuh"
-
-__global__ void sum_array_gpu(int * a, int * b, int * c, int size)
+void query_device()
 {
-    int gid = blockIdx.x * blockDim.x + threadIdx.x;
+    int deviceCount = 0;
+    cudaGetDeviceCount(&deviceCount);
 
-    if (gid < size)
-        c[gid] = a[gid] + b[gid];
-}
+    if (deviceCount == 0)
+    {
+        printf("No CUDA supported devices found.\n");
+        return;
+    }
 
-void sum_array_cpu(int * a, int * b, int * c, int size)
-{
-    for (int i = 0; i < size; i++)
-        c[i] = a[i] + b [i];
+    for (int i = 0; i < deviceCount; ++i)
+    {
+        cudaDeviceProp deviceProp;
+        cudaGetDeviceProperties(&deviceProp, i);
+
+        printf("Device %d: %s\n", i, deviceProp.name);
+        printf("  Number of multiprocessors: \t\t\t\t%d\n", deviceProp.multiProcessorCount);
+        printf("  Clock Rate: \t\t\t\t\t\t%.2f GHz\n", deviceProp.clockRate / 1e6);
+        printf("  Compute Capability: \t\t\t\t\t%d.%d\n", deviceProp.major, deviceProp.minor);
+        printf("  Total amount of global memory in GB: \t\t\t%.2f GB\n", (float)deviceProp.totalGlobalMem / (1024 * 1024 * 1024));
+        printf("  Total amount of constant memory in KB: \t\t%.2f KB\n", (float)deviceProp.totalConstMem / 1024);
+        printf("  Total amount of shared memory per block in KB: \t%.2f KB\n", (float)deviceProp.sharedMemPerBlock / 1024);
+        printf("  Total number of shared memory per MP in KB: \t\t%.2f KB\n", (float)(deviceProp.sharedMemPerBlock * deviceProp.multiProcessorCount) / 1024);
+        printf("  Total number of registers per block:\t\t\t%d\n", deviceProp.regsPerBlock);
+        printf("  Warp size:\t\t\t\t\t\t%d\n", deviceProp.warpSize);
+        printf("  Maximum number of threads per block: \t\t\t%d\n", deviceProp.maxThreadsPerBlock);
+        printf("  Maximum number of threads per multiprocessor: \t%d\n", deviceProp.maxThreadsPerMultiProcessor);
+        printf("  Maximum number of wraps per multiprocessor: \t\t%d\n", deviceProp.maxThreadsPerMultiProcessor / deviceProp.warpSize);
+        printf("  Maximum size of each dimension of a block: \t\t%d x %d x %d\n", deviceProp.maxThreadsDim[0], deviceProp.maxThreadsDim[1], deviceProp.maxThreadsDim[2]);
+        printf("  Maximum size of each dimension of a grid: \t\t%d x %d x %d\n", deviceProp.maxGridSize[0], deviceProp.maxGridSize[1], deviceProp.maxGridSize[2]);
+    }
 }
 
 int main()
 {
-    int size = 1 << 25;
-    int block_size = 128;
-    int NO_BYTES = size * sizeof(int);
-
-    // host pointers
-    int *h_a, *h_b, *gpu_results, *h_c;
-
-    // allocate memory for host pointers
-    h_a = (int*)malloc(NO_BYTES);
-    h_b = (int*)malloc(NO_BYTES);
-    gpu_results = (int*)malloc(NO_BYTES);
-    h_c = (int*)malloc(NO_BYTES);
-
-    // initialize host pointers
-    time_t t;
-    srand((unsigned)time(&t));
-    for (int i = 0; i < size; i++)
-        h_a[i] = (int)(rand() & 0xFF);
-
-    for (int i = 0; i < size; i++)
-        h_b[i] = (int)(rand() & 0xFF);
-
-    // CPU sum array
-    clock_t cpu_start, cpu_stop;
-    cpu_start = clock();
-    sum_array_cpu(h_a, h_b, h_c, size);
-    cpu_stop = clock();
-
-    memset(gpu_results, 0, NO_BYTES);
-
-    // device pointers
-    int *d_a, *d_b, *d_c;
-    gpuErrchk(cudaMalloc((int**)&d_a, NO_BYTES));
-    gpuErrchk(cudaMalloc((int**)&d_b, NO_BYTES));
-    gpuErrchk(cudaMalloc((int**)&d_c, NO_BYTES));
-
-    // Memory transfer from host to device
-    clock_t htod_start, htod_end;
-    htod_start = clock();
-    gpuErrchk(cudaMemcpy(d_a, h_a, NO_BYTES, cudaMemcpyHostToDevice));
-    gpuErrchk(cudaMemcpy(d_b, h_b, NO_BYTES, cudaMemcpyHostToDevice));
-    htod_end = clock();
-
-    // launching the grid
-    dim3 block(block_size);
-    dim3 grid((size/block.x)+1);
-
-    // GPU sum array
-    clock_t gpu_start, gpu_end;
-    gpu_start = clock();
-    sum_array_gpu<<<grid,block>>>(d_a, d_b, d_c, size);
-    cudaDeviceSynchronize();
-    gpu_end = clock();
-
-    // memory transfer back to host
-    clock_t dtoh_start, dtoh_end;
-    dtoh_start = clock();
-    cudaMemcpy(gpu_results, d_c, NO_BYTES, cudaMemcpyDeviceToHost);
-    dtoh_end = clock();
-
-    // array comparison
-    compare_arrays(gpu_results, h_c, size);
-
-    printf("Sum array CPU execution time: %4.6f \n",
-        (double)((double)(cpu_stop - cpu_start)/CLOCKS_PER_SEC));
-    printf("Sum array GPU execution time: %4.6f \n",
-        (double)((double)(gpu_end - gpu_start)/CLOCKS_PER_SEC));
-    printf("Host to Device Memory transfer time: %4.6f \n",
-        (double)((double)(htod_end - htod_start)/CLOCKS_PER_SEC));
-    printf("Device to Host Memory transfer time: %4.6f \n",
-        (double)((double)(dtoh_end - dtoh_start)/CLOCKS_PER_SEC));
-    printf("Sum array GPU total execution time: %4.6f \n",
-        (double)((double)(dtoh_end - htod_start)/CLOCKS_PER_SEC));
-
-    cudaFree(d_c);
-    cudaFree(d_b);
-    cudaFree(d_a);
-
-    free(h_a);
-    free(h_b);
-    free(gpu_results);
-    free(h_c);
-
-    cudaDeviceReset();
+    query_device();
     return 0;
 }
